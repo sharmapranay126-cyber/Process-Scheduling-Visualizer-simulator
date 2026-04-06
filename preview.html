@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Process Scheduling Visualizer</title>
+<style>
+    body {
+        font-family: Arial;
+        background: #0f172a;
+        color: white;
+        text-align: center;
+    }
+    h1 { color: #38bdf8; }
+
+    input, select, button {
+        padding: 8px;
+        margin: 5px;
+        border-radius: 5px;
+        border: none;
+    }
+
+    button {
+        background: #38bdf8;
+        cursor: pointer;
+    }
+
+    table {
+        margin: auto;
+        margin-top: 20px;
+        border-collapse: collapse;
+    }
+
+    th, td {
+        border: 1px solid white;
+        padding: 10px;
+    }
+
+    #gantt {
+        margin-top: 30px;
+        display: flex;
+        justify-content: center;
+        align-items: flex-end;
+    }
+
+    .block {
+        background: #22c55e;
+        margin: 2px;
+        color: black;
+        text-align: center;
+        font-size: 12px;
+    }
+
+    #time {
+        display: flex;
+        justify-content: center;
+        margin-top: 5px;
+        font-size: 12px;
+    }
+</style>
+</head>
+
+<body>
+
+<h1>Process Scheduling Visualizer</h1>
+
+<input type="number" id="arrival" placeholder="Arrival Time">
+<input type="number" id="burst" placeholder="Burst Time">
+<button onclick="addProcess()">Add Process</button>
+
+<br>
+
+<select id="algo">
+    <option value="fcfs">FCFS</option>
+    <option value="sjf">SJF</option>
+    <option value="rr">Round Robin</option>
+</select>
+
+<input type="number" id="quantum" placeholder="Time Quantum (RR)">
+
+<br>
+
+<button onclick="run()">Run</button>
+<button onclick="resetAll()">Restart</button>
+
+<table id="table">
+<tr>
+    <th>PID</th>
+    <th>Arrival</th>
+    <th>Burst</th>
+</tr>
+</table>
+
+<h3 id="avg"></h3>
+
+<div id="gantt"></div>
+<div id="time"></div>
+
+<script>
+
+let processes = [];
+let pid = 1;
+
+function addProcess() {
+    let arrival = parseInt(document.getElementById("arrival").value);
+    let burst = parseInt(document.getElementById("burst").value);
+
+    if (isNaN(arrival) || isNaN(burst)) return alert("Enter valid values");
+
+    processes.push({pid: "P" + pid++, arrival, burst});
+    document.getElementById("table").innerHTML +=
+        `<tr><td>P${pid-1}</td><td>${arrival}</td><td>${burst}</td></tr>`;
+}
+
+function run() {
+    let algo = document.getElementById("algo").value;
+    if (algo === "fcfs") fcfs();
+    else if (algo === "sjf") sjf();
+    else rr();
+}
+
+function fcfs() {
+    let time = 0, totalWT = 0, totalTAT = 0;
+    let sorted = [...processes].sort((a,b)=>a.arrival-b.arrival);
+
+    clearGantt();
+
+    sorted.forEach(p=>{
+        if (time < p.arrival) time = p.arrival;
+        let start = time;
+        time += p.burst;
+
+        let wt = start - p.arrival;
+        let tat = wt + p.burst;
+
+        totalWT += wt;
+        totalTAT += tat;
+
+        drawBlock(p.pid, start, time);
+    });
+
+    showAvg(totalWT, totalTAT);
+}
+
+function sjf() {
+    let time = 0, completed = 0;
+    let totalWT = 0, totalTAT = 0;
+    let visited = new Array(processes.length).fill(false);
+
+    clearGantt();
+
+    while (completed < processes.length) {
+        let idx = -1;
+        let min = Infinity;
+
+        for (let i = 0; i < processes.length; i++) {
+            if (!visited[i] && processes[i].arrival <= time && processes[i].burst < min) {
+                min = processes[i].burst;
+                idx = i;
+            }
+        }
+
+        if (idx === -1) {
+            time++;
+            continue;
+        }
+
+        let p = processes[idx];
+        let start = time;
+        time += p.burst;
+
+        let wt = start - p.arrival;
+        let tat = wt + p.burst;
+
+        totalWT += wt;
+        totalTAT += tat;
+
+        drawBlock(p.pid, start, time);
+
+        visited[idx] = true;
+        completed++;
+    }
+
+    showAvg(totalWT, totalTAT);
+}
+
+function rr() {
+    let quantum = parseInt(document.getElementById("quantum").value);
+    if (isNaN(quantum)) return alert("Enter Time Quantum");
+
+    let time = 0;
+    let queue = processes.map(p => ({
+        ...p,
+        remaining: p.burst,
+        completion: 0
+    }));
+
+    clearGantt();
+
+    while (queue.some(p => p.remaining > 0)) {
+        for (let p of queue) {
+            if (p.remaining > 0 && p.arrival <= time) {
+                let start = time;
+                let exec = Math.min(quantum, p.remaining);
+
+                time += exec;
+                p.remaining -= exec;
+
+                if (p.remaining === 0) p.completion = time;
+
+                drawBlock(p.pid, start, time);
+            }
+        }
+        time++;
+    }
+
+    let totalWT = 0, totalTAT = 0;
+
+    queue.forEach(p=>{
+        let tat = p.completion - p.arrival;
+        let wt = tat - p.burst;
+        totalWT += wt;
+        totalTAT += tat;
+    });
+
+    showAvg(totalWT, totalTAT);
+}
+
+function drawBlock(pid, start, end) {
+    let gantt = document.getElementById("gantt");
+    let timeDiv = document.getElementById("time");
+
+    let block = document.createElement("div");
+    block.className = "block";
+    block.style.width = (end - start) * 30 + "px";
+    block.innerHTML = pid;
+    gantt.appendChild(block);
+
+    let t = document.createElement("div");
+    t.style.width = (end - start) * 30 + "px";
+    t.innerText = start;
+    timeDiv.appendChild(t);
+}
+
+function clearGantt() {
+    document.getElementById("gantt").innerHTML = "";
+    document.getElementById("time").innerHTML = "";
+}
+
+function showAvg(wt, tat) {
+    let n = processes.length;
+    document.getElementById("avg").innerHTML =
+        `Avg Waiting Time: ${(wt/n).toFixed(2)} | Avg Turnaround Time: ${(tat/n).toFixed(2)}`;
+}
+
+function resetAll() {
+    processes = [];
+    pid = 1;
+    document.getElementById("table").innerHTML =
+        `<tr><th>PID</th><th>Arrival</th><th>Burst</th></tr>`;
+    clearGantt();
+    document.getElementById("avg").innerHTML = "";
+}
+
+</script>
+
+</body>
+</html>
